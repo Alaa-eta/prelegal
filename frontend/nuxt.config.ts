@@ -11,12 +11,19 @@ export default defineNuxtConfig({
 
   app: {
     head: {
-      title: 'Prelegal · Mutual NDA Creator',
+      title: 'Prelegal',
       htmlAttrs: { lang: 'en' },
     },
   },
 
   css: ['~/assets/css/main.css'],
+
+  // In development, forward API calls to the FastAPI backend.
+  nitro: {
+    devProxy: {
+      '/api': { target: 'http://localhost:8000/api', changeOrigin: true },
+    },
+  },
 
   alias: {
     // Legal templates live in the repository root (single source of truth).

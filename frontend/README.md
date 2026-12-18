@@ -2,7 +2,8 @@
 
 A [Nuxt 4](https://nuxt.com) app for drafting legal agreements. The first feature is the
 **Mutual NDA Creator** (Jira PL-3): fill in a form, see the completed Mutual NDA update
-live, and download it as a PDF.
+live, and download it as a PDF. Users sign in first at `/` (a placeholder sign-in, PL-4)
+and the creator lives at `/nda`.
 
 ## Requirements
 
@@ -17,7 +18,7 @@ npm install
 npm run dev
 ```
 
-Open http://localhost:3000.
+Open http://localhost:3000. Start the backend too (see the root README) so sign-in works.
 
 ## Scripts
 
@@ -27,13 +28,17 @@ Open http://localhost:3000.
 | `npm run build`     | Build for production                  |
 | `npm run preview`   | Preview the production build locally  |
 | `npm run generate`  | Build a static site into `.output/public` |
+| `npm test`          | Run the Vitest unit tests             |
 | `npx nuxt typecheck`| Type-check the project                |
 
 ## How it works
 
 ```
 app/
-  pages/index.vue            Form and live preview side by side, plus the Download PDF button
+  pages/index.vue            Placeholder sign-in page
+  pages/nda.vue              Form and live preview side by side, plus the Download PDF button
+  middleware/auth.ts         Sends signed-out visitors back to the sign-in page
+  composables/useUser.ts     Signed-in user (kept in localStorage), signIn and signOut
   components/NdaForm.vue     All Mutual NDA cover page fields
   components/NdaDocument.vue The completed NDA: filled-in cover page + Standard Terms
   composables/useNda.ts      Shared form state (useNda) and PDF download (useNdaPdf)
@@ -50,7 +55,9 @@ app/
   which captures the preview exactly as shown. `html2canvas` is aliased to
   `html2canvas-pro` because the original cannot parse Tailwind v4's `oklch()` colors.
   The PDF is image-based, so its text is not selectable.
-- **Rendering**: the app runs client-side only (`ssr: false`); there is no backend.
+- **Rendering**: the app runs client-side only (`ssr: false`). In production it is built
+  with `npm run generate` and served by the FastAPI backend. In development, `/api` is
+  proxied to the backend at http://localhost:8000.
 
 ## License
 
