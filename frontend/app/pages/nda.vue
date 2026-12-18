@@ -48,11 +48,11 @@ async function downloadPdf() {
     </p>
 
     <main class="mx-auto grid max-w-7xl gap-6 px-6 py-6 lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
-      <div class="rounded-lg bg-white p-6 shadow-sm lg:sticky lg:top-6 lg:max-h-[calc(100vh-3rem)] lg:overflow-y-auto">
-        <p class="mb-6 text-sm text-slate-600">
-          Fill in the details below. The agreement on the right updates as you type.
+      <div class="flex h-[70vh] flex-col rounded-lg bg-white p-6 shadow-sm lg:sticky lg:top-6 lg:h-[calc(100vh-3rem)]">
+        <p class="mb-4 text-sm text-slate-600">
+          Chat with the assistant. The agreement on the right fills in as you answer.
         </p>
-        <NdaForm />
+        <NdaChat class="min-h-0 flex-1" />
       </div>
 
       <div class="rounded-lg bg-white p-8 shadow-sm sm:p-12">
