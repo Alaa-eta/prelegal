@@ -7,7 +7,8 @@
     "dev": "nuxt dev",
     "generate": "nuxt generate",
     "preview": "nuxt preview",
-    "postinstall": "nuxt prepare"
+    "postinstall": "nuxt prepare",
+    "test": "vitest run"
   },
   "dependencies": {
     "@tailwindcss/vite": "4.3.5",
@@ -22,6 +23,7 @@
   "devDependencies": {
     "@types/node": "24.19.5",
     "typescript": "6.0.3",
+    "vitest": "5.1.2",
     "vue-tsc": "3.4.3"
   }
 }

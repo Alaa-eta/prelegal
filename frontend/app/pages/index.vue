@@ -1,53 +1,64 @@
 <script setup lang="ts">
-const { fields } = useNda()
-const { download, isGenerating, error } = useNdaPdf()
+const { user, signIn } = useUser()
 
-const documentRef = ref<{ root: HTMLElement | null } | null>(null)
+if (user.value) await navigateTo('/nda')
 
-async function downloadPdf() {
-  const element = documentRef.value?.root
-  if (element) await download(element, ndaFilename(fields.value))
+const email = ref('')
+const password = ref('')
+const isSubmitting = ref(false)
+const error = ref<string | null>(null)
+
+async function submit() {
+  isSubmitting.value = true
+  error.value = null
+  try {
+    await signIn(email.value, password.value)
+    await navigateTo('/nda')
+  }
+  catch {
+    error.value = 'Sign in failed. Please check your email and try again.'
+  }
+  finally {
+    isSubmitting.value = false
+  }
 }
+
+const input =
+  'mt-1 block w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm shadow-sm ' +
+  'focus:border-[#209dd7] focus:outline-none focus:ring-2 focus:ring-[#209dd7]/30'
 </script>
 
 <template>
-  <div class="min-h-screen bg-slate-100">
-    <header class="border-b border-slate-200 bg-white">
-      <div class="mx-auto flex max-w-7xl items-center justify-between px-6 py-4">
+  <div class="flex min-h-screen items-center justify-center bg-slate-100 px-6">
+    <div class="w-full max-w-sm rounded-lg bg-white p-8 shadow-sm">
+      <p class="text-sm font-semibold tracking-wide text-[#ecad0a]">Prelegal</p>
+      <h1 class="mt-1 text-2xl font-bold text-[#032147]">Sign in</h1>
+      <p class="mt-2 text-sm text-[#888888]">Draft common legal agreements in minutes.</p>
+
+      <form class="mt-6 space-y-4" @submit.prevent="submit">
         <div>
-          <p class="text-sm font-semibold tracking-wide text-indigo-600">Prelegal</p>
-          <h1 class="text-xl font-bold text-slate-900">Mutual NDA Creator</h1>
+          <label for="email" class="block text-sm font-medium text-slate-700">Email</label>
+          <input id="email" v-model="email" type="email" required autocomplete="email" :class="input">
         </div>
+        <div>
+          <label for="password" class="block text-sm font-medium text-slate-700">Password</label>
+          <input id="password" v-model="password" type="password" autocomplete="current-password" :class="input">
+        </div>
+
+        <p v-if="error" role="alert" class="text-sm text-red-700">{{ error }}</p>
+
         <button
-          type="button"
-          class="rounded-md bg-indigo-600 px-4 py-2 text-sm font-semibold text-white shadow-sm hover:bg-indigo-500 disabled:cursor-wait disabled:opacity-60"
-          :disabled="isGenerating"
-          @click="downloadPdf"
+          type="submit"
+          class="w-full rounded-md bg-[#753991] px-4 py-2 text-sm font-semibold text-white shadow-sm hover:opacity-90 disabled:cursor-wait disabled:opacity-60"
+          :disabled="isSubmitting"
         >
-          {{ isGenerating ? 'Generating PDF…' : 'Download PDF' }}
+          {{ isSubmitting ? 'Signing in…' : 'Sign in' }}
         </button>
-      </div>
-    </header>
+      </form>
 
-    <p v-if="error" role="alert" class="mx-auto mt-4 max-w-7xl px-6 text-sm text-red-700">
-      {{ error }}
-    </p>
-
-    <main class="mx-auto grid max-w-7xl gap-6 px-6 py-6 lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
-      <div class="rounded-lg bg-white p-6 shadow-sm lg:sticky lg:top-6 lg:max-h-[calc(100vh-3rem)] lg:overflow-y-auto">
-        <p class="mb-6 text-sm text-slate-600">
-          Fill in the details below. The agreement on the right updates as you type.
-        </p>
-        <NdaForm />
-      </div>
-
-      <div class="rounded-lg bg-white p-8 shadow-sm sm:p-12">
-        <NdaDocument ref="documentRef" :fields="fields" />
-      </div>
-    </main>
-
-    <footer class="mx-auto max-w-7xl px-6 pb-8 text-xs text-slate-500">
-      Based on the Common Paper Mutual NDA, used under CC BY 4.0. Prelegal does not provide legal advice.
-    </footer>
+      <p class="mt-6 text-xs text-[#888888]">
+        Preview build: any email signs you in. Accounts and passwords are coming soon.
+      </p>
+    </div>
   </div>
 </template>
