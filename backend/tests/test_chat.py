@@ -4,70 +4,111 @@ from types import SimpleNamespace
 import pytest
 
 from app import chat as chat_module
+from app.documents import DOCUMENTS
 
-FIELDS = {
-    "purpose": "Evaluating a partnership.",
-    "effectiveDate": "2026-12-19",
-    "mndaTerm": {"type": "expires", "years": 1},
-    "confidentialityTerm": {"type": "years", "years": 1},
-    "governingLaw": "",
-    "jurisdiction": "",
-    "modifications": "",
-    "parties": [
-        {"name": "", "title": "", "company": "", "noticeAddress": ""},
-        {"name": "", "title": "", "company": "", "noticeAddress": ""},
-    ],
-}
+PILOT_TERMS = DOCUMENTS["Pilot-Agreement"].terms
+
+
+def party(role, **values):
+    return {"role": role, "company": "", "name": "", "title": "", "noticeAddress": "", **values}
 
 
 @pytest.fixture
 def fake_llm(monkeypatch):
-    """Replace the LLM call; record its arguments and return a canned structured reply."""
-    calls = []
-    updated = {**FIELDS, "governingLaw": "Delaware"}
+    """Replace the LLM call; record its arguments and return whatever llm_output holds."""
+    state = SimpleNamespace(calls=[], output={})
 
     def fake_completion(**kwargs):
-        calls.append(kwargs)
-        content = json.dumps({"reply": "Got it. Which courts?", "fields": updated})
-        return SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content=content))])
+        state.calls.append(kwargs)
+        message = SimpleNamespace(content=json.dumps(state.output))
+        return SimpleNamespace(choices=[SimpleNamespace(message=message)])
 
     monkeypatch.setattr(chat_module, "completion", fake_completion)
-    return calls
+    return state
 
 
-def test_chat_returns_reply_and_updated_fields(client, fake_llm):
-    body = {"messages": [{"role": "user", "content": "Delaware law"}], "fields": FIELDS}
-    response = client.post("/api/chat", json=body)
-    assert response.status_code == 200
-    data = response.json()
-    assert data["reply"] == "Got it. Which courts?"
-    assert data["fields"]["governingLaw"] == "Delaware"
-    assert data["fields"]["parties"][0]["noticeAddress"] == ""
+def post(client, draft=None, messages=None):
+    messages = messages or [{"role": "user", "content": "hello"}]
+    return client.post("/api/chat", json={"messages": messages, "draft": draft or {}})
 
 
-def test_chat_calls_cerebras_with_structured_output(client, fake_llm):
-    body = {"messages": [{"role": "user", "content": "Delaware law"}], "fields": FIELDS}
-    client.post("/api/chat", json=body)
-    call = fake_llm[0]
+def test_unsupported_request_keeps_no_document(client, fake_llm):
+    fake_llm.output = {
+        "reply": "I can't draft an employment contract. The closest is a Professional Services Agreement.",
+        "question": "Would you like that instead?",
+        "documentId": None, "terms": [], "parties": [],
+    }
+    data = post(client).json()
+    assert data["question"] == "Would you like that instead?"
+    assert data["draft"] == {"documentId": None, "terms": {}, "parties": []}
+
+
+def test_unsupported_request_mid_draft_keeps_the_current_draft(client, fake_llm):
+    fake_llm.output = {
+        "reply": "I can't draft that.", "question": "Shall we continue the Pilot Agreement?",
+        "documentId": None, "terms": [], "parties": [],
+    }
+    current = {"documentId": "Pilot-Agreement", "terms": {"Pilot Period": "60 days"}, "parties": []}
+    draft = post(client, draft=current).json()["draft"]
+    assert draft == current
+
+
+def test_draft_keeps_only_the_documents_fields_in_template_order(client, fake_llm):
+    fake_llm.output = {
+        "reply": "Pilot Agreement it is.", "question": "How long is the pilot?",
+        "documentId": "Pilot-Agreement",
+        "terms": [{"name": "Governing Law", "value": "Delaware"}, {"name": "Made Up", "value": "x"}],
+        "parties": [party("Customer", company="Globex"), party("Stranger"), party("Extra")],
+    }
+    draft = post(client).json()["draft"]
+    assert draft["documentId"] == "Pilot-Agreement"
+    assert list(draft["terms"]) == list(PILOT_TERMS)
+    assert draft["terms"]["Governing Law"] == "Delaware"
+    assert draft["terms"]["Pilot Period"] == ""
+    assert [p["role"] for p in draft["parties"]] == ["Provider", "Customer"]
+    assert draft["parties"][1]["company"] == "Globex"
+
+
+def test_fallback_question_when_llm_forgets_to_ask(client, fake_llm):
+    fake_llm.output = {
+        "reply": "Noted.", "question": " ",
+        "documentId": "Pilot-Agreement", "terms": [], "parties": [],
+    }
+    assert post(client).json()["question"] == f"Could you tell me the {PILOT_TERMS[0]}?"
+
+
+def test_fallback_question_asks_for_document_when_none_chosen(client, fake_llm):
+    fake_llm.output = {"reply": "Hi.", "question": "", "documentId": None, "terms": [], "parties": []}
+    assert post(client).json()["question"] == "Which document would you like to create?"
+
+
+def test_no_question_when_every_field_is_filled(client, fake_llm):
+    filled = {"company": "C", "name": "N", "title": "T", "noticeAddress": "A"}
+    fake_llm.output = {
+        "reply": "Your Pilot Agreement is ready to download.", "question": "",
+        "documentId": "Pilot-Agreement",
+        "terms": [{"name": n, "value": "v"} for n in PILOT_TERMS],
+        "parties": [party("Provider", **filled), party("Customer", **filled)],
+    }
+    assert post(client).json()["question"] == ""
+
+
+def test_llm_call_uses_cerebras_structured_output_with_catalog_and_draft(client, fake_llm):
+    fake_llm.output = {"reply": "Hi.", "question": "Which?", "documentId": None, "terms": [], "parties": []}
+    history = [{"role": "assistant", "content": "Hi!"}, {"role": "user", "content": "Pilot please"}]
+    draft = {"documentId": "Pilot-Agreement", "terms": {"Pilot Period": "90 days"}, "parties": []}
+    post(client, draft=draft, messages=history)
+    call = fake_llm.calls[0]
     assert call["model"] == "openrouter/openai/gpt-oss-120b"
     assert call["extra_body"] == {"provider": {"order": ["cerebras"]}}
-    assert call["response_format"] is chat_module.ChatTurn
+    assert call["response_format"] is chat_module.LlmTurn
+    system = call["messages"][0]["content"]
+    assert all(document.name in system for document in DOCUMENTS.values())
+    assert '"Pilot Period":"90 days"' in system
+    assert call["messages"][1:] == history
 
 
-def test_chat_sends_current_fields_and_history(client, fake_llm):
-    history = [
-        {"role": "assistant", "content": "Hi! What is this NDA for?"},
-        {"role": "user", "content": "Delaware law"},
-    ]
-    client.post("/api/chat", json={"messages": history, "fields": FIELDS})
-    messages = fake_llm[0]["messages"]
-    assert messages[0]["role"] == "system"
-    assert '"purpose":"Evaluating a partnership."' in messages[0]["content"]
-    assert messages[1:] == history
-
-
-def test_chat_rejects_invalid_fields(client, fake_llm):
-    bad = {**FIELDS, "mndaTerm": {"type": "forever", "years": 1}}
-    response = client.post("/api/chat", json={"messages": [], "fields": bad})
+def test_chat_rejects_malformed_request(client, fake_llm):
+    response = client.post("/api/chat", json={"messages": [{"role": "robot", "content": "x"}], "draft": {}})
     assert response.status_code == 422
-    assert fake_llm == []
+    assert fake_llm.calls == []

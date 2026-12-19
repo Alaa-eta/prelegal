@@ -28,6 +28,7 @@ export default defineNuxtConfig({
   alias: {
     // Legal templates live in the repository root (single source of truth).
     '#templates': fileURLToPath(new URL('../templates', import.meta.url)),
+    '#catalog': fileURLToPath(new URL('../catalog.json', import.meta.url)),
   },
 
   vite: {

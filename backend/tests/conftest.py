@@ -9,9 +9,9 @@ from fastapi.testclient import TestClient
 
 _tmp = Path(tempfile.mkdtemp())
 _static = _tmp / "static"
-(_static / "nda").mkdir(parents=True)
+(_static / "draft").mkdir(parents=True)
 (_static / "index.html").write_text("login page")
-(_static / "nda" / "index.html").write_text("nda page")
+(_static / "draft" / "index.html").write_text("draft page")
 (_static / "404.html").write_text("not found page")
 
 os.environ["PRELEGAL_DB_PATH"] = str(_tmp / "test.db")

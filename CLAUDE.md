@@ -6,7 +6,7 @@
 
 @catalog.json
 
-The product is being built incrementally. It currently supports only the Mutual NDA document, filled in through AI chat. See "Implementation status" below.
+The product is being built incrementally. It supports all 11 documents in the catalog (the Mutual NDA cover page is part of the Mutual NDA), filled in through AI chat. See "Implementation status" below.
 
 ## Development process
 
@@ -61,19 +61,21 @@ Backend available at http://localhost:8000
 Done (merged to main):
 
 - **PL-2**: Common Paper templates in `templates/` and `catalog.json`.
-- **PL-3**: Mutual NDA creator (Nuxt 4, client-only, Tailwind v4): live preview (`NdaDocument.vue`) and PDF download. Its form was replaced by the chat in PL-5.
+- **PL-3**: Mutual NDA creator (Nuxt 4, client-only, Tailwind v4): live preview and PDF download. Generalised in PL-5 and PL-6.
 - **PL-4**: V1 foundation.
   - `backend/`: FastAPI (`app/main.py`, `app/db.py`, `app/auth.py`), stdlib `sqlite3`. Serves `/api/*` and the static frontend from `static/`.
   - Database: `users` table (`id`, `email`, `password_hash`, `created_at`), deleted and recreated on every start. Inside Docker it is `/tmp/prelegal.db`.
   - Fake login: `POST /api/login` accepts any email, checks no password, records the user. The frontend keeps the user in localStorage.
-  - Frontend routes: `/` sign-in page, `/nda` NDA creator (guarded by `middleware/auth.ts`). Dev server proxies `/api` to :8000.
+  - Frontend routes: `/` sign-in page, `/draft` drafting page (guarded by `middleware/auth.ts`). Dev server proxies `/api` to :8000.
   - One multi-stage `Dockerfile`; `scripts/` start/stop for Mac, Linux (wraps Mac) and Windows.
   - Tests: `cd backend && uv run pytest`, `cd frontend && npm test` (Vitest).
 
-- **PL-5**: AI chat for the Mutual NDA.
-  - `POST /api/chat` (`backend/app/chat.py`): takes `{messages, fields}`, calls gpt-oss-120b via LiteLLM/OpenRouter/Cerebras with Structured Outputs (`ChatTurn`), returns `{reply, fields}` with the complete updated fields. Field models in `backend/app/nda.py` mirror the frontend `NdaFields` (camelCase aliases).
-  - Frontend: `NdaChat.vue` + `useNdaChat()` (in `composables/useNda.ts`) on `/nda`. The conversation lives in the browser only; no DB changes.
-  - Tests mock `completion`; live check done in Docker.
-  - Known issues, deferred: Start over during a pending reply lets the late reply overwrite the reset; `parties` is not enforced to exactly two.
+- **PL-5**: AI chat replaced the NDA form (gpt-oss-120b via LiteLLM/OpenRouter/Cerebras, Structured Outputs). The conversation lives in the browser only.
+- **PL-6**: all catalog documents, plus chat fixes.
+  - `backend/app/documents.py`: reads `catalog.json` and each template at import; a document's fields are the `<span class="*_link">` terms it references (possessives stripped, plural duplicates dropped). Roles Provider/Customer/Partner/Company become the two parties (default "Party 1"/"Party 2"); everything else is a term.
+  - `POST /api/chat` (`backend/app/chat.py`): takes `{messages, draft}`. The prompt lists every document with its parties and terms; the LLM returns `LlmTurn {reply, question, documentId, terms, parties}`. `to_draft` keeps only the chosen document's fields (switching documents resets them). If `question` is empty while fields are missing, a fallback question is generated. Response: `{reply, question, draft}`.
+  - Frontend: `DraftChat.vue`, `DocumentPreview.vue` (generic cover page + the template's Standard Terms), `composables/useDraft.ts` (`useDraft`, `useChat`, `usePdf`), `utils/document.ts` (templates loaded via `import.meta.glob('#templates/*.md')`, names from `#catalog`). Chat input regains focus after each reply.
+  - Docker keeps the repo layout under `/srv` so the backend finds `templates/` and `catalog.json`.
+  - Known issue, deferred: Start over during a pending reply lets the late reply overwrite the reset.
 
-Not yet built: real signup/signin (passwords), documents other than the Mutual NDA, saving documents to the database.
+Not yet built: real signup/signin (passwords), saving documents to the database.

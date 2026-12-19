@@ -1,9 +1,9 @@
 # Prelegal Frontend
 
-A [Nuxt 4](https://nuxt.com) app for drafting legal agreements. The first feature is the
-**Mutual NDA Creator** (Jira PL-3): fill in a form, see the completed Mutual NDA update
-live, and download it as a PDF. Users sign in first at `/` (a placeholder sign-in, PL-4)
-and the creator lives at `/nda`.
+A [Nuxt 4](https://nuxt.com) app for drafting legal agreements. Users chat with an AI
+assistant, which picks one of the 11 Common Paper documents in `../catalog.json` and fills
+it in; the document preview updates after every reply and can be downloaded as a PDF.
+Users sign in first at `/` (a placeholder sign-in) and draft at `/draft`.
 
 ## Requirements
 
@@ -36,19 +36,19 @@ Open http://localhost:3000. Start the backend too (see the root README) so sign-
 ```
 app/
   pages/index.vue            Placeholder sign-in page
-  pages/nda.vue              Form and live preview side by side, plus the Download PDF button
-  middleware/auth.ts         Sends signed-out visitors back to the sign-in page
-  composables/useUser.ts     Signed-in user (kept in localStorage), signIn and signOut
-  components/NdaForm.vue     All Mutual NDA cover page fields
-  components/NdaDocument.vue The completed NDA: filled-in cover page + Standard Terms
-  composables/useNda.ts      Shared form state (useNda) and PDF download (useNdaPdf)
-  utils/nda.ts               Field types, defaults, formatting, and template loading
+  pages/draft.vue                 Chat and live preview side by side, plus the Download PDF button
+  middleware/auth.ts              Sends signed-out visitors back to the sign-in page
+  composables/useUser.ts          Signed-in user (kept in localStorage), signIn and signOut
+  components/DraftChat.vue        Chat with the AI assistant
+  components/DocumentPreview.vue  Cover page (key terms, signatures) + the template's Standard Terms
+  composables/useDraft.ts         Draft state (useDraft), the conversation (useChat), PDF download (usePdf)
+  utils/document.ts               Draft types, catalog lookup, template loading, PDF file name
 ```
 
 - **Templates**: the legal text is read at build time from the repository's
   `templates/` directory (via the `#templates` alias in `nuxt.config.ts`), so that
-  directory stays the single source of truth. The cover page intro and the Standard
-  Terms come from `Mutual-NDA-coverpage.md` and `Mutual-NDA.md`.
+  directory stays the single source of truth. The backend decides which fields each
+  document has; the frontend renders whatever draft it returns.
 - **Safety**: only the trusted template HTML is rendered with `v-html`. Everything the
   user types is shown with normal text interpolation, so it is always escaped.
 - **PDF**: generated in the browser with [html2pdf.js](https://github.com/eKoopmans/html2pdf.js),
@@ -61,6 +61,6 @@ app/
 
 ## License
 
-The NDA text is from Common Paper's Mutual NDA, used under
+The legal text is from Common Paper's standard agreements, used under
 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). See `../templates/LICENSE.txt`.
 Documents produced by Prelegal are not legal advice.
