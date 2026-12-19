@@ -1,15 +1,18 @@
 <script setup lang="ts">
-/** Chat with the AI assistant, which fills in the NDA as the conversation goes. */
-const { messages, isThinking, error, send, reset } = useNdaChat()
+/** Chat with the AI assistant, which picks the document and fills it in as the conversation goes. */
+const { messages, isThinking, error, send, reset } = useChat()
 
 const draft = ref('')
 const list = ref<HTMLElement | null>(null)
+const input = ref<HTMLTextAreaElement | null>(null)
 
+/** After the reply, focus returns to the input even if Send was clicked (that button is disabled while waiting). */
 async function submit() {
   const text = draft.value.trim()
   if (!text || isThinking.value) return
   draft.value = ''
   if (!await send(text)) draft.value = text
+  input.value?.focus()
 }
 
 /** Enter sends; Shift+Enter adds a new line. */
@@ -51,6 +54,7 @@ watch(() => [messages.value.length, isThinking.value], async () => {
       <label for="chat-input" class="sr-only">Message</label>
       <textarea
         id="chat-input"
+        ref="input"
         v-model="draft"
         rows="2"
         placeholder="Type your answer…"

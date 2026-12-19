@@ -2,19 +2,21 @@
 definePageMeta({ middleware: 'auth' })
 
 const { user, signOut } = useUser()
-const { fields } = useNda()
+const { draft } = useDraft()
+const { download, isGenerating, error } = usePdf()
+
+const title = computed(() => draft.value.documentId ? documentInfo(draft.value.documentId).name : 'New agreement')
 
 async function logout() {
   signOut()
   await navigateTo('/')
 }
-const { download, isGenerating, error } = useNdaPdf()
 
 const documentRef = ref<{ root: HTMLElement | null } | null>(null)
 
 async function downloadPdf() {
   const element = documentRef.value?.root
-  if (element) await download(element, ndaFilename(fields.value))
+  if (element) await download(element, documentFilename(draft.value))
 }
 </script>
 
@@ -24,7 +26,7 @@ async function downloadPdf() {
       <div class="mx-auto flex max-w-7xl items-center justify-between px-6 py-4">
         <div>
           <p class="text-sm font-semibold tracking-wide text-indigo-600">Prelegal</p>
-          <h1 class="text-xl font-bold text-slate-900">Mutual NDA Creator</h1>
+          <h1 class="text-xl font-bold text-slate-900">{{ title }}</h1>
         </div>
         <div class="flex items-center gap-4">
           <span class="hidden text-sm text-slate-600 sm:inline">{{ user?.email }}</span>
@@ -33,8 +35,8 @@ async function downloadPdf() {
           </button>
           <button
             type="button"
-            class="rounded-md bg-indigo-600 px-4 py-2 text-sm font-semibold text-white shadow-sm hover:bg-indigo-500 disabled:cursor-wait disabled:opacity-60"
-            :disabled="isGenerating"
+            class="rounded-md bg-indigo-600 px-4 py-2 text-sm font-semibold text-white shadow-sm hover:bg-indigo-500 disabled:cursor-not-allowed disabled:opacity-60"
+            :disabled="isGenerating || !draft.documentId"
             @click="downloadPdf"
           >
             {{ isGenerating ? 'Generating PDF…' : 'Download PDF' }}
@@ -52,16 +54,16 @@ async function downloadPdf() {
         <p class="mb-4 text-sm text-slate-600">
           Chat with the assistant. The agreement on the right fills in as you answer.
         </p>
-        <NdaChat class="min-h-0 flex-1" />
+        <DraftChat class="min-h-0 flex-1" />
       </div>
 
       <div class="rounded-lg bg-white p-8 shadow-sm sm:p-12">
-        <NdaDocument ref="documentRef" :fields="fields" />
+        <DocumentPreview ref="documentRef" :draft="draft" />
       </div>
     </main>
 
     <footer class="mx-auto max-w-7xl px-6 pb-8 text-xs text-slate-500">
-      Based on the Common Paper Mutual NDA, used under CC BY 4.0. Prelegal does not provide legal advice.
+      {{ attribution }} Prelegal does not provide legal advice.
     </footer>
   </div>
 </template>

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 const { user, signIn } = useUser()
 
-if (user.value) await navigateTo('/nda')
+if (user.value) await navigateTo('/draft')
 
 const email = ref('')
 const password = ref('')
@@ -13,7 +13,7 @@ async function submit() {
   error.value = null
   try {
     await signIn(email.value, password.value)
-    await navigateTo('/nda')
+    await navigateTo('/draft')
   }
   catch {
     error.value = 'Sign in failed. Please check your email and try again.'

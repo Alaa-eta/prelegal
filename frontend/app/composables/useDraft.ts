@@ -1,12 +1,12 @@
-/** Shared, reactive state for the NDA being drafted. */
-export function useNda() {
-  const fields = useState<NdaFields>('nda-fields', defaultNdaFields)
+/** Shared, reactive state for the document being drafted. */
+export function useDraft() {
+  const draft = useState<Draft>('draft', emptyDraft)
 
   function reset() {
-    fields.value = defaultNdaFields()
+    draft.value = emptyDraft()
   }
 
-  return { fields, reset }
+  return { draft, reset }
 }
 
 export interface ChatMessage {
@@ -16,16 +16,23 @@ export interface ChatMessage {
 
 const GREETING: ChatMessage = {
   role: 'assistant',
-  content: "Hi! I'll help you draft a Mutual NDA. To start, who are the two parties, and what will you be sharing confidential information for?",
+  content: "Hi! I'll help you draft a legal agreement. What kind of agreement do you need, and who is it between?",
+}
+
+interface ChatTurn {
+  reply: string
+  question: string
+  draft: Draft
 }
 
 /**
- * The AI conversation that fills in the NDA. Each turn sends the whole history and the
- * current fields; the backend returns a reply and the complete updated fields.
+ * The AI conversation that picks the document and fills it in. Each turn sends the whole
+ * history and the current draft; the backend returns a reply, the next question and the
+ * updated draft.
  */
-export function useNdaChat() {
-  const { fields, reset: resetFields } = useNda()
-  const messages = useState<ChatMessage[]>('nda-chat', () => [GREETING])
+export function useChat() {
+  const { draft, reset: resetDraft } = useDraft()
+  const messages = useState<ChatMessage[]>('chat', () => [GREETING])
   const isThinking = ref(false)
   const error = ref<string | null>(null)
 
@@ -35,12 +42,13 @@ export function useNdaChat() {
     isThinking.value = true
     error.value = null
     try {
-      const turn = await $fetch<{ reply: string, fields: NdaFields }>('/api/chat', {
+      const turn = await $fetch<ChatTurn>('/api/chat', {
         method: 'POST',
-        body: { messages: messages.value, fields: fields.value },
+        body: { messages: messages.value, draft: draft.value },
       })
-      fields.value = turn.fields
-      messages.value.push({ role: 'assistant', content: turn.reply })
+      draft.value = turn.draft
+      const content = [turn.reply, turn.question].filter(Boolean).join('\n\n')
+      messages.value.push({ role: 'assistant', content })
       return true
     }
     catch (e) {
@@ -56,7 +64,7 @@ export function useNdaChat() {
 
   function reset() {
     messages.value = [GREETING]
-    resetFields()
+    resetDraft()
     error.value = null
   }
 
@@ -67,7 +75,7 @@ export function useNdaChat() {
  * Renders an element to a PDF and downloads it. html2pdf.js is loaded on
  * demand because it touches the DOM and is only needed when the user downloads.
  */
-export function useNdaPdf() {
+export function usePdf() {
   const isGenerating = ref(false)
   const error = ref<string | null>(null)
 
