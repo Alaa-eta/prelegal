@@ -112,3 +112,41 @@ def test_chat_rejects_malformed_request(client, fake_llm):
     response = client.post("/api/chat", json={"messages": [{"role": "robot", "content": "x"}], "draft": {}})
     assert response.status_code == 422
     assert fake_llm.calls == []
+
+
+PILOT_DRAFT = {
+    "documentId": "Pilot-Agreement",
+    "terms": {"Pilot Period": "60 days", "Governing Law": "Delaware"},
+    "parties": [party("Provider", company="Acme"), party("Customer", company="Globex")],
+}
+
+
+def test_fields_the_llm_leaves_out_keep_their_values(client, fake_llm):
+    """Regression: the LLM sometimes returns empty terms/parties lists; that must not wipe the draft."""
+    fake_llm.output = {"reply": "Noted.", "question": "Who signs?", "documentId": "Pilot-Agreement",
+                       "terms": [], "parties": []}
+    draft = post(client, draft=PILOT_DRAFT).json()["draft"]
+    assert draft["terms"]["Pilot Period"] == "60 days"
+    assert draft["terms"]["Governing Law"] == "Delaware"
+    assert [p["company"] for p in draft["parties"]] == ["Acme", "Globex"]
+
+
+def test_new_values_merge_and_empty_values_do_not_overwrite(client, fake_llm):
+    fake_llm.output = {
+        "reply": "Added.", "question": "Next?", "documentId": "Pilot-Agreement",
+        "terms": [{"name": "Chosen Courts", "value": "Wilmington, DE"}, {"name": "Pilot Period", "value": ""}],
+        "parties": [party("Provider", name="Jane Doe")],
+    }
+    draft = post(client, draft=PILOT_DRAFT).json()["draft"]
+    assert draft["terms"]["Chosen Courts"] == "Wilmington, DE"
+    assert draft["terms"]["Pilot Period"] == "60 days"
+    assert draft["parties"][0] == party("Provider", company="Acme", name="Jane Doe")
+
+
+def test_switching_document_starts_empty(client, fake_llm):
+    fake_llm.output = {"reply": "Switching to an SLA.", "question": "Target uptime?", "documentId": "sla",
+                       "terms": [], "parties": []}
+    draft = post(client, draft=PILOT_DRAFT).json()["draft"]
+    assert draft["documentId"] == "sla"
+    assert not any(draft["terms"].values())
+    assert not any(p["company"] for p in draft["parties"])

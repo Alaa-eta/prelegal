@@ -27,8 +27,8 @@ cannot draft it and offer the closest one you can.
 - If the user wants a different document, confirm, switch documentId and start its fields \
 empty.
 - When you choose a document, also fill in its fields from everything the user already said.
-- Update the fields with anything the user told you. Return ALL fields of the chosen \
-document every time, keeping values the user has not asked to change.
+- In "terms" and "parties", include every field the user gave or changed in their latest \
+message. Fields you leave out keep their current values, so never drop a value on purpose.
 - Leave a field as an empty string until the user gives you its value. Never invent \
 names, companies, titles, addresses, amounts or dates.
 - Put your answer or confirmation in "reply". Put exactly one follow-on question about \
@@ -105,19 +105,23 @@ class ChatTurn(CamelModel):
     draft: Draft
 
 
-def to_draft(turn: LlmTurn) -> Draft:
-    """Keep only the chosen document's own fields, in template order, blank when missing."""
+def to_draft(turn: LlmTurn, current: Draft) -> Draft:
+    """Apply the LLM's non-empty values on top of the current draft, using only the chosen
+    document's own fields in template order. A different document starts empty."""
     document = DOCUMENTS[turn.document_id]
-    given_terms = {term.name: term.value for term in turn.terms}
+    kept = current if current.document_id == document.id else Draft()
+    terms = {name: kept.terms.get(name, "") for name in document.terms}
+    terms.update({t.name: t.value for t in turn.terms if t.name in terms and t.value.strip()})
+    old_parties = {party.role: party for party in kept.parties}
     given_parties = {party.role: party for party in turn.parties}
-    return Draft(
-        document_id=document.id,
-        terms={name: given_terms.get(name, "") for name in document.terms},
-        parties=[
-            given_parties.get(role, blank_party(role)).model_copy(update={"role": role})
-            for role in document.parties
-        ],
-    )
+    parties = []
+    for role in document.parties:
+        party = old_parties.get(role, blank_party(role))
+        if role in given_parties:
+            values = given_parties[role].model_dump(exclude={"role"})
+            party = party.model_copy(update={k: v for k, v in values.items() if v.strip()})
+        parties.append(party)
+    return Draft(document_id=document.id, terms=terms, parties=parties)
 
 
 def missing_fields(draft: Draft) -> list[str]:
@@ -178,5 +182,5 @@ def chat(body: ChatRequest) -> ChatTurn:
     )
     turn = LlmTurn.model_validate_json(response.choices[0].message.content)
     # No document in the answer (e.g. an unsupported request) keeps the current draft.
-    draft = to_draft(turn) if turn.document_id else body.draft
+    draft = to_draft(turn, body.draft) if turn.document_id else body.draft
     return ChatTurn(reply=turn.reply, question=follow_on_question(turn.question, draft), draft=draft)
