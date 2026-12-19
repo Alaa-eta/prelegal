@@ -13,6 +13,18 @@ def party(role, **values):
     return {"role": role, "company": "", "name": "", "title": "", "noticeAddress": "", **values}
 
 
+def keyed(output, document):
+    """Turn a list-style test output into a per-document schema answer (every key present)."""
+    terms = {t["name"]: t["value"] for t in output["terms"]}
+    parties = {p["role"]: {k: v for k, v in p.items() if k != "role"} for p in output["parties"]}
+    return {
+        **output,
+        "terms": {name: terms.get(name, "") for name in document.terms},
+        "parties": {role: parties.get(role, {k: "" for k in ("company", "name", "title", "noticeAddress")})
+                    for role in document.parties},
+    }
+
+
 @pytest.fixture
 def fake_llm(monkeypatch):
     """Replace the LLM call; record its arguments and return whatever llm_output holds."""
@@ -20,7 +32,11 @@ def fake_llm(monkeypatch):
 
     def fake_completion(**kwargs):
         state.calls.append(kwargs)
-        message = SimpleNamespace(content=json.dumps(state.output))
+        output = state.output
+        if kwargs["response_format"] is not chat_module.LlmTurn:
+            schema_id = next(i for i, m in chat_module.TURN_MODELS.items() if m is kwargs["response_format"])
+            output = keyed(output, chat_module.DOCUMENTS[schema_id])
+        message = SimpleNamespace(content=json.dumps(output))
         return SimpleNamespace(choices=[SimpleNamespace(message=message)])
 
     monkeypatch.setattr(chat_module, "completion", fake_completion)
@@ -101,7 +117,7 @@ def test_llm_call_uses_cerebras_structured_output_with_catalog_and_draft(client,
     call = fake_llm.calls[0]
     assert call["model"] == "openrouter/openai/gpt-oss-120b"
     assert call["extra_body"] == {"provider": {"order": ["cerebras"]}}
-    assert call["response_format"] is chat_module.LlmTurn
+    assert call["response_format"] is chat_module.TURN_MODELS["Pilot-Agreement"]
     system = call["messages"][0]["content"]
     assert all(document.name in system for document in DOCUMENTS.values())
     assert '"Pilot Period":"90 days"' in system
@@ -121,8 +137,8 @@ PILOT_DRAFT = {
 }
 
 
-def test_fields_the_llm_leaves_out_keep_their_values(client, fake_llm):
-    """Regression: the LLM sometimes returns empty terms/parties lists; that must not wipe the draft."""
+def test_blank_answers_keep_current_values(client, fake_llm):
+    """Regression: the LLM sometimes answers with every field blank; that must not wipe the draft."""
     fake_llm.output = {"reply": "Noted.", "question": "Who signs?", "documentId": "Pilot-Agreement",
                        "terms": [], "parties": []}
     draft = post(client, draft=PILOT_DRAFT).json()["draft"]
@@ -150,3 +166,26 @@ def test_switching_document_starts_empty(client, fake_llm):
     assert draft["documentId"] == "sla"
     assert not any(draft["terms"].values())
     assert not any(p["company"] for p in draft["parties"])
+
+
+def test_no_document_uses_the_generic_schema(client, fake_llm):
+    fake_llm.output = {"reply": "Hi.", "question": "Which?", "documentId": None, "terms": [], "parties": []}
+    post(client)
+    assert fake_llm.calls[0]["response_format"] is chat_module.LlmTurn
+
+
+def test_each_document_schema_requires_every_field():
+    for document in DOCUMENTS.values():
+        defs = chat_module.TURN_MODELS[document.id].model_json_schema(by_alias=True)["$defs"]
+        required = {name for d in defs.values() for name in d.get("required", [])}
+        assert set(document.terms) <= required
+        assert set(document.parties) <= required
+
+
+def test_switch_drops_old_values_with_shared_names(client, fake_llm):
+    """Both documents have Governing Law; the old schema's value must not leak into the new one."""
+    fake_llm.output = {"reply": "Switching to a CSA.", "question": "Who is the provider?", "documentId": "CSA",
+                       "terms": [{"name": "Governing Law", "value": "Delaware"}], "parties": []}
+    draft = post(client, draft=PILOT_DRAFT).json()["draft"]
+    assert draft["documentId"] == "CSA"
+    assert draft["terms"]["Governing Law"] == ""

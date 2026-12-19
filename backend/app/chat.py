@@ -1,11 +1,12 @@
 """AI chat that picks a legal document and fills it in through conversation."""
 
+import re
 from datetime import date
 from typing import Literal
 
 from fastapi import APIRouter
 from litellm import completion
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field, create_model
 from pydantic.alias_generators import to_camel
 
 from app.documents import DOCUMENTS, Document
@@ -17,7 +18,8 @@ SYSTEM_PROMPT = """You are Prelegal's assistant. You help the user draft a legal
 based on Common Paper standard templates, through a friendly conversation.
 
 Documents you can draft. Each has two parties (roles); every party has company, name \
-(signatory), title and noticeAddress. Use these exact role and term names:
+(signatory), title and noticeAddress (an email or postal address for legal notices; an \
+email the user gives for a party counts). Use these exact role and term names:
 {catalog}
 
 Rules:
@@ -27,8 +29,8 @@ cannot draft it and offer the closest one you can.
 - If the user wants a different document, confirm, switch documentId and start its fields \
 empty.
 - When you choose a document, also fill in its fields from everything the user already said.
-- In "terms" and "parties", include every field the user gave or changed in their latest \
-message. Fields you leave out keep their current values, so never drop a value on purpose.
+- Fill "terms" and "parties" with every value you know: the current values plus anything \
+the user just gave or changed.
 - Leave a field as an empty string until the user gives you its value. Never invent \
 names, companies, titles, addresses, amounts or dates.
 - Put your answer or confirmation in "reply". Put exactly one follow-on question about \
@@ -80,13 +82,57 @@ class Draft(CamelModel):
 
 
 class LlmTurn(CamelModel):
-    """The structured output the LLM must return."""
+    """The structured output while no document is chosen (lists, since any document's fields
+    may appear). Once one is chosen, its own schema from TURN_MODELS is used instead."""
 
     reply: str
     question: str
     document_id: DocumentId | None
     terms: list[Term]
     parties: list[Party]
+
+
+class PartyValues(CamelModel):
+    company: str
+    name: str
+    title: str
+    notice_address: str
+
+
+def document_turn_model(document: Document) -> type[BaseModel]:
+    """A schema for one document where every term and party is a required key, so the LLM
+    cannot skip a field the way it can return an empty list."""
+    key = re.sub(r"\W", "_", document.id)
+    terms = {f"t{i}": (str, Field(alias=name)) for i, name in enumerate(document.terms)}
+    parties = {f"p{i}": (PartyValues, Field(alias=role)) for i, role in enumerate(document.parties)}
+    return create_model(
+        f"{key}_Turn",
+        __base__=CamelModel,
+        reply=(str, ...),
+        question=(str, ...),
+        document_id=(DocumentId | None, ...),
+        terms=(create_model(f"{key}_Terms", **terms), ...),
+        parties=(create_model(f"{key}_Parties", **parties), ...),
+    )
+
+
+TURN_MODELS = {document.id: document_turn_model(document) for document in DOCUMENTS.values()}
+
+
+def parse_turn(content: str, model: type[BaseModel], draft: Draft) -> LlmTurn:
+    """Read the LLM's JSON with the schema it was given, as an LlmTurn. On a switch to another
+    document the values belong to the old one's schema, so they are dropped."""
+    if model is LlmTurn:
+        return LlmTurn.model_validate_json(content)
+    data = model.model_validate_json(content).model_dump(by_alias=True)
+    same_document = data["documentId"] == draft.document_id
+    return LlmTurn(
+        reply=data["reply"],
+        question=data["question"],
+        document_id=data["documentId"],
+        terms=[Term(name=n, value=v) for n, v in data["terms"].items()] if same_document else [],
+        parties=[Party(role=r, **v) for r, v in data["parties"].items()] if same_document else [],
+    )
 
 
 class Message(BaseModel):
@@ -173,14 +219,15 @@ def system_message(draft: Draft) -> dict[str, str]:
 def chat(body: ChatRequest) -> ChatTurn:
     """Send the conversation to the LLM and return its reply, next question and updated draft."""
     messages = [system_message(body.draft), *(m.model_dump() for m in body.messages)]
+    turn_model = TURN_MODELS.get(body.draft.document_id, LlmTurn)
     response = completion(
         model=MODEL,
         messages=messages,
-        response_format=LlmTurn,
+        response_format=turn_model,
         reasoning_effort="low",
         extra_body=EXTRA_BODY,
     )
-    turn = LlmTurn.model_validate_json(response.choices[0].message.content)
+    turn = parse_turn(response.choices[0].message.content, turn_model, body.draft)
     # No document in the answer (e.g. an unsupported request) keeps the current draft.
     draft = to_draft(turn, body.draft) if turn.document_id else body.draft
     return ChatTurn(reply=turn.reply, question=follow_on_question(turn.question, draft), draft=draft)
