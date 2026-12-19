@@ -6,7 +6,7 @@
 
 @catalog.json
 
-The product is being built incrementally. It currently supports only the Mutual NDA document, with no AI chat yet. See "Implementation status" below.
+The product is being built incrementally. It currently supports only the Mutual NDA document, filled in through AI chat. See "Implementation status" below.
 
 ## Development process
 
@@ -21,7 +21,7 @@ When instructed to build a feature:
 
 When writing code to make calls to LLMs, use your Cerebras skill to use LiteLLM via OpenRouter to the `gpt-oss-120b` model with Cerebras as the inference provider. You should use Structured Outputs so that you can interpret the results and populate fields in the legal document.
 
-There is an OPENROUTER_API_KEY in the .env file in the project root.
+There is an OPENROUTER_API_KEY in the .env file in the project root. Write it as `OPENROUTER_API_KEY=sk-or-...` with no quotes or spaces: `docker run --env-file` passes them through literally and OpenRouter then returns 401.
 
 ## Technical design
 
@@ -61,7 +61,7 @@ Backend available at http://localhost:8000
 Done (merged to main):
 
 - **PL-2**: Common Paper templates in `templates/` and `catalog.json`.
-- **PL-3**: Mutual NDA creator (Nuxt 4, client-only, Tailwind v4): form, live preview, PDF download.
+- **PL-3**: Mutual NDA creator (Nuxt 4, client-only, Tailwind v4): live preview (`NdaDocument.vue`) and PDF download. Its form was replaced by the chat in PL-5.
 - **PL-4**: V1 foundation.
   - `backend/`: FastAPI (`app/main.py`, `app/db.py`, `app/auth.py`), stdlib `sqlite3`. Serves `/api/*` and the static frontend from `static/`.
   - Database: `users` table (`id`, `email`, `password_hash`, `created_at`), deleted and recreated on every start. Inside Docker it is `/tmp/prelegal.db`.
@@ -70,4 +70,10 @@ Done (merged to main):
   - One multi-stage `Dockerfile`; `scripts/` start/stop for Mac, Linux (wraps Mac) and Windows.
   - Tests: `cd backend && uv run pytest`, `cd frontend && npm test` (Vitest).
 
-Not yet built: real signup/signin (passwords), AI chat, documents other than the Mutual NDA, saving documents to the database.
+- **PL-5**: AI chat for the Mutual NDA.
+  - `POST /api/chat` (`backend/app/chat.py`): takes `{messages, fields}`, calls gpt-oss-120b via LiteLLM/OpenRouter/Cerebras with Structured Outputs (`ChatTurn`), returns `{reply, fields}` with the complete updated fields. Field models in `backend/app/nda.py` mirror the frontend `NdaFields` (camelCase aliases).
+  - Frontend: `NdaChat.vue` + `useNdaChat()` (in `composables/useNda.ts`) on `/nda`. The conversation lives in the browser only; no DB changes.
+  - Tests mock `completion`; live check done in Docker.
+  - Known issues, deferred: Start over during a pending reply lets the late reply overwrite the reset; `parties` is not enforced to exactly two.
+
+Not yet built: real signup/signin (passwords), documents other than the Mutual NDA, saving documents to the database.
