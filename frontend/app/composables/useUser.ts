@@ -3,27 +3,42 @@ export interface User {
   email: string
 }
 
-const STORAGE_KEY = 'prelegal-user'
+/** HTTP status of a failed $fetch call, if any. */
+export function statusOf(error: unknown): number | undefined {
+  return (error as { statusCode?: number }).statusCode
+}
 
 /**
- * The signed-in user, kept in localStorage so it survives reloads.
- * Sign-in is a placeholder: the backend accepts any email (PL-4).
+ * The signed-in user. The session is an HttpOnly cookie the browser sends automatically,
+ * so the user is loaded from /api/me once per page load.
  */
 export function useUser() {
-  const user = useState<User | null>('user', () => {
-    const saved = localStorage.getItem(STORAGE_KEY)
-    return saved ? JSON.parse(saved) as User : null
-  })
+  const user = useState<User | null>('user', () => null)
+  const loaded = useState('user-loaded', () => false)
+
+  async function load() {
+    if (loaded.value) return
+    try {
+      user.value = await $fetch<User>('/api/me')
+    }
+    catch {
+      user.value = null
+    }
+    loaded.value = true
+  }
 
   async function signIn(email: string, password: string) {
-    user.value = await $fetch<User>('/api/login', { method: 'POST', body: { email, password } })
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(user.value))
+    user.value = await $fetch<User>('/api/signin', { method: 'POST', body: { email, password } })
   }
 
-  function signOut() {
+  async function signUp(email: string, password: string) {
+    user.value = await $fetch<User>('/api/signup', { method: 'POST', body: { email, password } })
+  }
+
+  async function signOut() {
+    await $fetch('/api/signout', { method: 'POST' })
     user.value = null
-    localStorage.removeItem(STORAGE_KEY)
   }
 
-  return { user, signIn, signOut }
+  return { user, load, signIn, signUp, signOut }
 }

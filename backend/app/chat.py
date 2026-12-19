@@ -9,7 +9,9 @@ from litellm import completion
 from pydantic import BaseModel, ConfigDict, Field, create_model
 from pydantic.alias_generators import to_camel
 
+from app.auth import CurrentUser
 from app.documents import DOCUMENTS, Document
+from app.saved import save_draft
 
 MODEL = "openrouter/openai/gpt-oss-120b"
 EXTRA_BODY = {"provider": {"order": ["cerebras"]}}
@@ -140,15 +142,17 @@ class Message(BaseModel):
     content: str
 
 
-class ChatRequest(BaseModel):
+class ChatRequest(CamelModel):
     messages: list[Message]
     draft: Draft
+    saved_id: int | None = None
 
 
 class ChatTurn(CamelModel):
     reply: str
     question: str
     draft: Draft
+    saved_id: int | None
 
 
 def to_draft(turn: LlmTurn, current: Draft) -> Draft:
@@ -216,8 +220,9 @@ def system_message(draft: Draft) -> dict[str, str]:
 
 
 @router.post("/chat")
-def chat(body: ChatRequest) -> ChatTurn:
-    """Send the conversation to the LLM and return its reply, next question and updated draft."""
+def chat(body: ChatRequest, user: CurrentUser) -> ChatTurn:
+    """Send the conversation to the LLM and return its reply, next question and updated draft.
+    Once a document is chosen, it is saved to the user's documents with the conversation."""
     messages = [system_message(body.draft), *(m.model_dump() for m in body.messages)]
     turn_model = TURN_MODELS.get(body.draft.document_id, LlmTurn)
     response = completion(
@@ -230,4 +235,10 @@ def chat(body: ChatRequest) -> ChatTurn:
     turn = parse_turn(response.choices[0].message.content, turn_model, body.draft)
     # No document in the answer (e.g. an unsupported request) keeps the current draft.
     draft = to_draft(turn, body.draft) if turn.document_id else body.draft
-    return ChatTurn(reply=turn.reply, question=follow_on_question(turn.question, draft), draft=draft)
+    question = follow_on_question(turn.question, draft)
+    saved_id = body.saved_id
+    if draft.document_id:
+        reply = {"role": "assistant", "content": "\n\n".join(x for x in (turn.reply, question) if x)}
+        messages = [*(m.model_dump() for m in body.messages), reply]
+        saved_id = save_draft(user.id, saved_id, draft.model_dump(by_alias=True), messages)
+    return ChatTurn(reply=turn.reply, question=question, draft=draft, saved_id=saved_id)

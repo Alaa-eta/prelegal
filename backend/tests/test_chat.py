@@ -43,6 +43,13 @@ def fake_llm(monkeypatch):
     return state
 
 
+@pytest.fixture
+def client(client):
+    """Chat needs a signed-in user."""
+    client.post("/api/signup", json={"email": "ada@example.com", "password": "correct horse"})
+    return client
+
+
 def post(client, draft=None, messages=None):
     messages = messages or [{"role": "user", "content": "hello"}]
     return client.post("/api/chat", json={"messages": messages, "draft": draft or {}})
