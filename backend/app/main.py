@@ -11,6 +11,7 @@ from fastapi.staticfiles import StaticFiles
 from app.auth import router as auth_router
 from app.chat import router as chat_router
 from app.db import reset_db
+from app.saved import router as saved_router
 
 STATIC_DIR = Path(os.environ.get("PRELEGAL_STATIC_DIR", "static"))
 
@@ -24,6 +25,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 app = FastAPI(title="Prelegal", lifespan=lifespan)
 app.include_router(auth_router)
 app.include_router(chat_router)
+app.include_router(saved_router)
 
 
 @app.get("/api/health")

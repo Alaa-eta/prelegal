@@ -14,8 +14,8 @@ scripts/start-mac.sh      # or start-linux.sh, or start-windows.ps1
 scripts/stop-mac.sh       # or stop-linux.sh, or stop-windows.ps1
 ```
 
-Sign-in is a placeholder for now: any email gets you in, and passwords are not checked.
-The SQLite database is created from scratch every time the container starts.
+Create an account, then sign in to find your saved documents. The SQLite database is
+created from scratch every time the container starts, so accounts and documents are reset too.
 
 ## Project structure
 

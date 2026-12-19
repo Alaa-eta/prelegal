@@ -1,12 +1,7 @@
 /** Shared, reactive state for the document being drafted. */
 export function useDraft() {
   const draft = useState<Draft>('draft', emptyDraft)
-
-  function reset() {
-    draft.value = emptyDraft()
-  }
-
-  return { draft, reset }
+  return { draft }
 }
 
 export interface ChatMessage {
@@ -23,52 +18,83 @@ interface ChatTurn {
   reply: string
   question: string
   draft: Draft
+  savedId: number | null
+}
+
+export interface SavedDocument {
+  id: number
+  draft: Draft
+  messages: ChatMessage[]
 }
 
 /**
  * The AI conversation that picks the document and fills it in. Each turn sends the whole
  * history and the current draft; the backend returns a reply, the next question and the
- * updated draft.
+ * updated draft, and saves the document once one is chosen (savedId).
  */
 export function useChat() {
-  const { draft, reset: resetDraft } = useDraft()
+  const { draft } = useDraft()
   const messages = useState<ChatMessage[]>('chat', () => [GREETING])
-  const isThinking = ref(false)
-  const error = ref<string | null>(null)
+  const savedId = useState<number | null>('saved-id', () => null)
+  const isThinking = useState('chat-thinking', () => false)
+  const error = useState<string | null>('chat-error', () => null)
+  // Bumped by reset and open, so a reply to an abandoned conversation is ignored.
+  const generation = useState('chat-generation', () => 0)
 
   /** Returns false if the request failed; the message is then removed so it can be resent. */
   async function send(text: string): Promise<boolean> {
+    const current = generation.value
     messages.value.push({ role: 'user', content: text })
     isThinking.value = true
     error.value = null
     try {
       const turn = await $fetch<ChatTurn>('/api/chat', {
         method: 'POST',
-        body: { messages: messages.value, draft: draft.value },
+        body: { messages: messages.value, draft: draft.value, savedId: savedId.value },
       })
+      if (current !== generation.value) return true
       draft.value = turn.draft
+      savedId.value = turn.savedId
       const content = [turn.reply, turn.question].filter(Boolean).join('\n\n')
       messages.value.push({ role: 'assistant', content })
       return true
     }
     catch (e) {
+      if (current !== generation.value) return true
       console.error('Chat request failed', e)
       messages.value.pop()
+      if (statusOf(e) === 401) {
+        useUser().user.value = null
+        await navigateTo('/')
+      }
       error.value = 'Sorry, something went wrong. Please try sending that again.'
       return false
     }
     finally {
-      isThinking.value = false
+      if (current === generation.value) isThinking.value = false
     }
   }
 
-  function reset() {
-    messages.value = [GREETING]
-    resetDraft()
+  function startConversation(next: { messages: ChatMessage[], draft: Draft, savedId: number | null }) {
+    generation.value++
+    messages.value = next.messages
+    draft.value = next.draft
+    savedId.value = next.savedId
+    isThinking.value = false
     error.value = null
   }
 
-  return { messages, isThinking, error, send, reset }
+  /** A new, empty conversation. */
+  function reset() {
+    startConversation({ messages: [GREETING], draft: emptyDraft(), savedId: null })
+  }
+
+  /** Resume a saved document where it was left. */
+  function open(saved: SavedDocument) {
+    startConversation({ messages: saved.messages, draft: saved.draft, savedId: saved.id })
+  }
+
+  return { messages, savedId, isThinking, error, send, reset, open }
 }
 
 /**

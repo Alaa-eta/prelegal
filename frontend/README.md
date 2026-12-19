@@ -3,7 +3,8 @@
 A [Nuxt 4](https://nuxt.com) app for drafting legal agreements. Users chat with an AI
 assistant, which picks one of the 11 Common Paper documents in `../catalog.json` and fills
 it in; the document preview updates after every reply and can be downloaded as a PDF.
-Users sign in first at `/` (a placeholder sign-in) and draft at `/draft`.
+Users create an account at `/signup` or sign in at `/`, find their saved documents at
+`/documents`, and draft at `/draft` (`/draft?id=N` resumes a saved document).
 
 ## Requirements
 
@@ -35,13 +36,16 @@ Open http://localhost:3000. Start the backend too (see the root README) so sign-
 
 ```
 app/
-  pages/index.vue            Placeholder sign-in page
-  pages/draft.vue                 Chat and live preview side by side, plus the Download PDF button
-  middleware/auth.ts              Sends signed-out visitors back to the sign-in page
-  composables/useUser.ts          Signed-in user (kept in localStorage), signIn and signOut
+  pages/index.vue, signup.vue     Sign in and sign up (both use components/AuthForm.vue)
+  pages/documents.vue             My documents: every saved document, most recent first
+  pages/draft.vue                 Chat and live preview, draft disclaimer, Download PDF; ?id=N resumes
+  layouts/default.vue, auth.vue   App header and footer; brand panel beside the sign-in form
+  middleware/auth.ts, guest.ts    Signed-out visitors go to sign-in; signed-in users skip it
+  composables/useUser.ts          Signed-in user from /api/me (HttpOnly session cookie), sign in/up/out
+  utils/saved.ts                  Saved-document list types and labels
   components/DraftChat.vue        Chat with the AI assistant
   components/DocumentPreview.vue  Cover page (key terms, signatures) + the template's Standard Terms
-  composables/useDraft.ts         Draft state (useDraft), the conversation (useChat), PDF download (usePdf)
+  composables/useDraft.ts         Draft state (useDraft), the conversation and auto-save id (useChat), PDF (usePdf)
   utils/document.ts               Draft types, catalog lookup, template loading, PDF file name
 ```
 
